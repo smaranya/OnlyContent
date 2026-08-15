@@ -6,7 +6,7 @@
 
 ## 1\. Summary
 
-A creator-cooperative system that aggregates a content creator's YouTube and Instagram output into a structured, queryable knowledge base. Creators opt in and connect their accounts; end users then add creators to their own chatbot, which can answer questions about that creator's public content (e.g. workout routines, diet plans) with synthesized, cited answers.
+A creator-cooperative system that aggregates a content creator's YouTube and Instagram output into a structured, queryable knowledge base. Creators opt in and connect their accous; end users then add creators to their own chatbot, which can answer questions about that creator's public content (e.g. workout routines, diet plans) with synthesized, cited answers.
 
 ## 2\. Goals / Non-Goals
 
@@ -157,7 +157,11 @@ Even though Option B ships without server-side enforcement, the following loop w
 - **Framework:** LangGraph — chosen because the control flow is a cycle with conditional edges (retry after eval failure), which fixed DAG tools cannot express, but hand-rolled loops get unmanageable once retry caps and dual failure branches are added.  
 - **Flow:** retrieve → synthesize → groundedness eval → (fail → **informed retry**: evaluator passes the specific ungrounded claim back to the retriever, which reformulates the query/widens `k`; capped at 2 attempts) → boundary eval → (fail → regenerate synthesis from the same chunks, not a new search) → on repeated groundedness failure, **fallback**: "I don't have enough information from this creator's content to answer that confidently — here's what I found that might help," followed by raw retrieved chunks (unsynthesized, source/timestamp-linked) — never a second synthesis pass, to avoid reintroducing the same failure mode one level down.  
 - **Model tiering:** frontier/best model for synthesis only; cheaper/faster model for both groundedness and boundary eval steps (narrower, classification-shaped tasks).  
-- **Deployment (prototype only):** Cloudflare Workers AI. Explicitly scoped as a **prototyping constraint, not a production decision** — the free tier (10,000 Neurons/day, shared across all models) supports roughly 5-8 full user questions/day given a 3+ call loop, which cannot support real usage. Production requires either paid Workers AI or a dedicated model provider for the synthesis step. Vectorize (Cloudflare's vector DB) has no free tier and is not used — Postgres \+ pgvector (§8.2) remains the storage decision regardless of compute host.
+- **Deployment**: Local testing via `npm run dev`.
+- **Note on Cloudflare Hosting**: If the web application is hosted on Cloudflare Pages/Workers, the **Ingestion Pipeline** CANNOT run on Cloudflare. The multimodal video processing engine requires system-level binaries (`ffmpeg`, `yt-dlp`), physical file system access for chunking, and long-running processes (minutes per video). Cloudflare edge runtimes do not support child processes or long-running heavy tasks. 
+  - **Proposed Solution (Microservice Architecture)**: The application should be split. The Next.js frontend, Dashboard, and MCP Query Server can run efficiently on Cloudflare. The Ingestion Engine (handling `yt-dlp`, `ffmpeg`, and Gemini File API uploads) should be extracted into a dedicated microservice (e.g., a simple Node.js/Express server or Python FastAPI) hosted on a containerized platform like Google Cloud Run, Render, or AWS EC2. The Cloudflare frontend will simply trigger ingestion jobs on this microservice via API or webhooks.
+
+## System Components
 
 ### 13.4 MCP tool design (Option B specifics)
 
@@ -188,8 +192,8 @@ Both team members (Raman, Smaranya) are full-stack with no strong specialization
 | YouTube connect (channel URL, API-key metadata pull) | No OAuth needed for public data |
 | YouTube OAuth flow (for `captions.download`) | Creator authorizes; unlocks official caption pull |
 | Instagram OAuth flow (Business/Creator account, Graph API) | Highest external-dependency risk (Meta app review, account type requirements) — start first |
-| Transcript extraction: captions (YouTube), ffmpeg \+ Whisper fallback (both platforms) |  |
-| OCR pipeline: hosted OCR API call on IG images/carousels |  |
+| Transcript extraction: captions (YouTube), ffmpeg \+ Whisper fallback (both platforms) | |
+| OCR pipeline: hosted OCR API call on IG images/carousels | |
 | Chunking \+ embedding \+ Postgres/pgvector upsert | Owns the schema (creator\_id, source\_type, source\_url, timestamp) |
 | Webhook (Instagram) \+ WebSub (YouTube) sync jobs | Can stub as a manual "re-sync" trigger for MVP if webhook infra doesn't fit the timeline — flag explicitly if cut |
 | Purge-on-revoke deletion path | Lower priority for MVP demo; keep the DB delete function ready |
@@ -199,13 +203,13 @@ Both team members (Raman, Smaranya) are full-stack with no strong specialization
 
 | Feature | Notes |
 | :---- | :---- |
-| MCP server scaffold (tools/resources/prompts setup) |  |
+| MCP server scaffold (tools/resources/prompts setup) | |
 | `search_creator_content(creator_id, query)` tool — top\_k 8-12, source/timestamp-tagged | Buildable against Raman's Postgres schema as soon as it exists, even with seed data |
 | `add_creator(creator_handle)` / `list_my_creators()` tools | Since Claude/MCP is the entire fan-facing surface (no separate user app), adding a creator happens conversationally inside Claude, not via a UI. Writes to `user_creators`, same auth-boundary logic as the read-side scoping |
-| Auth boundary: per-user MCP connection, server-side creator scoping via `user_creators` |  |
-| SKILL.md authoring — tool usage guidance, query-decomposition instructions, synthesis-boundary guidance (advisory) |  |
+| Auth boundary: per-user MCP connection, server-side creator scoping via `user_creators` | |
+| SKILL.md authoring — tool usage guidance, query-decomposition instructions, synthesis-boundary guidance (advisory) | |
 | LangGraph prototype loop (retrieve → synthesize → groundedness eval → boundary eval) as internal validation harness | Not shipped as enforcement in Option B |
-| Cloudflare Workers AI setup for prototyping the above loop |  |
+| Cloudflare Workers AI setup for prototyping the above loop | |
 
 ### 15.3 Shared / integration points (not parallelized)
 
